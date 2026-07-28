@@ -528,7 +528,7 @@
     // ============================================================
     //  CONFIGURACIÓN — Cambia esta URL por la de tu Worker
     // ============================================================
-    var WORKER_URL = 'https://lingering-violet-02c4.softnam-gt.workers.dev';
+    var WORKER_URL = 'https://janus-pos.softnam-gt.workers.dev';
     // ============================================================
 
     // ============================================================
@@ -591,31 +591,21 @@
       return fetch(url).then(function(r){return r.json();});
     }
 
+    // Resetear índice al recargar
+    function resetIndice(){
+      indiceCompleto=[];
+      _cats=[];
+      _marcas=[];
+    }
+
     // ============================================================
     //  CARGA INICIAL
     // ============================================================
     function iniciarCatalogo(){
       document.getElementById('lbl-estado').textContent='Cargando...';
 
-      // Cargar índice y página 1 en paralelo
-      Promise.all([
-        fetchWorker('tipo=indice'),
-        fetchWorker('pagina=1')
-      ]).then(function(resultados){
-        var dataIndice = resultados[0];
-        var dataPag1   = resultados[1];
-
-        // Procesar índice
-        if(!dataIndice.error){
-          indiceCompleto = dataIndice.indice || [];
-          _cats          = dataIndice.categorias || [];
-          _marcas        = dataIndice.marcas || [];
-          renderizarChipsCategorias();
-          renderizarChipsMarcas();
-          construirOfertas();
-        }
-
-        // Procesar página 1
+      // Cargar página 1 primero para mostrar productos rápido
+      fetchWorker('pagina=1').then(function(dataPag1){
         if(!dataPag1.error){
           if(dataPag1.config) aplicarConfig(dataPag1.config);
           hayMas = dataPag1.hayMas;
@@ -625,8 +615,6 @@
           for(var i=0;i<productosCache[1].length;i++) agregarTarjetaAlGrid(productosCache[1][i]);
           actualizarContador();
           if(!hayMas) mostrarFinCatalogo();
-
-          // Anuncios
           if(!anunciosCargados&&dataPag1.anuncios&&dataPag1.anuncios.length>0){
             anunciosCargados=true;
             iniciarPopup(dataPag1.anuncios);
@@ -634,12 +622,35 @@
             iniciarAnunciosPc(dataPag1.anuncios);
           }
         }
-
         var ahora=new Date();var h=ahora.getHours();var m=ahora.getMinutes()<10?'0'+ahora.getMinutes():''+ahora.getMinutes();
         document.getElementById('lbl-estado').textContent='Actualizado a las '+h+':'+m;
 
+        // Luego cargar el índice en partes de forma asíncrona
+        cargarIndiceParte(0);
       }).catch(function(){
         document.getElementById('lbl-estado').textContent='Sin conexión al servidor';
+      });
+    }
+
+    function cargarIndiceParte(parte){
+      fetchWorker('tipo=indice&parte='+parte).then(function(datos){
+        if(datos.error) return;
+        // Acumular el índice
+        for(var i=0;i<datos.indice.length;i++) indiceCompleto.push(datos.indice[i]);
+        // Solo en la primera parte tomamos categorías y marcas
+        if(parte===0){
+          _cats   = datos.categorias || [];
+          _marcas = datos.marcas || [];
+          renderizarChipsCategorias();
+          renderizarChipsMarcas();
+        }
+        // Reconstruir ofertas con lo que tenemos hasta ahora
+        construirOfertas();
+        // Si hay más partes, cargar la siguiente
+        if(datos.hayMas) cargarIndiceParte(parte+1);
+      }).catch(function(){
+        // Si falla una parte del índice no es crítico, el catálogo sigue funcionando
+        console.log('Error cargando parte del indice: '+parte);
       });
     }
 
@@ -1170,4 +1181,3 @@
   </script>
 </body>
 </html>
-
