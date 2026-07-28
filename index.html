@@ -528,13 +528,14 @@
     // ============================================================
     //  CONFIGURACIÓN — Cambia esta URL por la de tu Worker
     // ============================================================
-    var WORKER_URL = 'https://janus-pos.softnam-gt.workers.dev';
+    var WORKER_URL = 'https://lingering-violet-02c4.softnam-gt.workers.dev';
     // ============================================================
 
     // ============================================================
     //  ESTADO GLOBAL
     // ============================================================
     var indiceCompleto        = [];   // todos los productos (liviano, sin imágenes)
+    var indiceListo           = false; // true cuando el índice está completo
     var productosCache        = {};   // cache local: pagina → array de productos
     var paginaActual          = 0;
     var cargando              = false;
@@ -625,6 +626,12 @@
         var ahora=new Date();var h=ahora.getHours();var m=ahora.getMinutes()<10?'0'+ahora.getMinutes():''+ahora.getMinutes();
         document.getElementById('lbl-estado').textContent='Actualizado a las '+h+':'+m;
 
+        // Mostrar mensaje de carga en chips mientras llega el índice
+        renderizarChipsCategorias();
+        renderizarChipsMarcas();
+        // Mostrar mensaje de carga en chips mientras llega el índice
+        renderizarChipsCategorias();
+        renderizarChipsMarcas();
         // Luego cargar el índice en partes de forma asíncrona
         cargarIndiceParte(0);
       }).catch(function(){
@@ -641,15 +648,26 @@
         if(parte===0){
           _cats   = datos.categorias || [];
           _marcas = datos.marcas || [];
+        }
+        // Si hay más partes, cargar la siguiente
+        if(datos.hayMas){
+          cargarIndiceParte(parte+1);
+        } else {
+          // Índice completo — habilitar filtros y construir ofertas
+          indiceListo = true;
           renderizarChipsCategorias();
           renderizarChipsMarcas();
+          // También actualizar modal de filtros si estaba abierto
+          var modalFiltros=document.getElementById('modal-filtros-overlay');
+          if(modalFiltros&&modalFiltros.classList.contains('visible')) abrirFiltros();
+          construirOfertas();
         }
-        // Reconstruir ofertas con lo que tenemos hasta ahora
-        construirOfertas();
-        // Si hay más partes, cargar la siguiente
-        if(datos.hayMas) cargarIndiceParte(parte+1);
       }).catch(function(){
-        // Si falla una parte del índice no es crítico, el catálogo sigue funcionando
+        // Si falla una parte del índice marcar como listo con lo que hay
+        indiceListo = true;
+        renderizarChipsCategorias();
+        renderizarChipsMarcas();
+        construirOfertas();
         console.log('Error cargando parte del indice: '+parte);
       });
     }
@@ -713,6 +731,8 @@
     //  FILTROS CON CARGA INTELIGENTE (Opción A)
     // ============================================================
     function aplicarFiltros(){
+      // Si el índice no está listo, no filtrar
+      if(!indiceListo) return;
       // Filtrar el índice localmente
       var idsFiltrados=[];
       for(var i=0;i<indiceCompleto.length;i++){
@@ -1025,12 +1045,14 @@
     // ============================================================
     function renderizarChipsCategorias(){
       var el=document.getElementById('chips-categorias');if(!el)return;
+      if(!indiceListo){el.innerHTML='<span style="font-size:.75rem;color:#94a3b8;padding:4px 8px;">&#9203; Cargando filtros...</span>';return;}
       var html='<button class="chip'+(categoriaSeleccionada==='TODAS'?' active':'')+'" onclick="seleccionarCategoria(\'TODAS\')">Todas</button>';
       for(var i=0;i<_cats.length;i++){var c=_cats[i];html+='<button class="chip'+(categoriaSeleccionada===c?' active':'')+'" onclick="seleccionarCategoria(\''+c.replace(/'/g,'')+'\')">' +c+'</button>';}
       el.innerHTML=html;
     }
     function renderizarChipsMarcas(){
       var el=document.getElementById('chips-marcas');if(!el)return;
+      if(!indiceListo){el.innerHTML='<span style="font-size:.75rem;color:#94a3b8;padding:4px 8px;">&#9203; Cargando filtros...</span>';return;}
       var html='<button class="chip'+(marcaSeleccionada==='TODAS'?' active':'')+'" onclick="seleccionarMarca(\'TODAS\')">Todas</button>';
       for(var i=0;i<_marcas.length;i++){var m=_marcas[i];html+='<button class="chip'+(marcaSeleccionada===m?' active':'')+'" onclick="seleccionarMarca(\''+m.replace(/'/g,'')+'\')">' +m+'</button>';}
       el.innerHTML=html;
@@ -1057,8 +1079,23 @@
     // Buscadores sincronizados
     document.getElementById('buscador-sticky').addEventListener('focus',function(){document.getElementById('sticky-buscador-wrap').classList.add('expandido');});
     document.getElementById('buscador-sticky').addEventListener('blur',function(){if(!this.value)document.getElementById('sticky-buscador-wrap').classList.remove('expandido');});
-    document.getElementById('buscador-sticky').addEventListener('input',function(){textoBusqueda=this.value.trim();document.getElementById('buscador-main').value=this.value;aplicarFiltros();});
-    document.getElementById('buscador-main').addEventListener('input',function(){textoBusqueda=this.value.trim();document.getElementById('buscador-sticky').value=this.value;aplicarFiltros();});
+    document.getElementById('buscador-sticky').addEventListener('input',function(){
+      textoBusqueda=this.value.trim();
+      document.getElementById('buscador-main').value=this.value;
+      if(!indiceListo) return;
+      aplicarFiltros();
+    });
+    document.getElementById('buscador-main').addEventListener('input',function(){
+      textoBusqueda=this.value.trim();
+      document.getElementById('buscador-sticky').value=this.value;
+      if(!indiceListo){
+        // Mostrar aviso si el índice no está listo
+        var lbl=document.getElementById('lbl-contador');
+        if(lbl) lbl.textContent='Espera un momento, cargando filtros...';
+        return;
+      }
+      aplicarFiltros();
+    });
 
     // ============================================================
     //  CARRITO — ahora usa IDs en lugar de índices
